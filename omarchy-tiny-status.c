@@ -7,9 +7,8 @@
 // A plain Wayland client with no toolkit: a layer-shell surface per monitor,
 // text drawn with FreeType into shared memory. It wakes only when something it
 // shows changes: Hyprland's event socket for the workspaces, a timer on the
-// minute for the clock (which reads the battery too), the kernel's power
-// supply events for the charger, and inotify for the theme, the workspace
-// layouts and the monitors' workspace blocks.
+// minute for the clock (which reads the battery too), and inotify for the
+// theme, the workspace layouts and the monitors' workspace blocks.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -18,7 +17,6 @@
 #include FT_FREETYPE_H
 #include <limits.h>
 #include <linux/input-event-codes.h>
-#include <linux/netlink.h>
 #include <malloc.h>
 #include <math.h>
 #include <pixman.h>
@@ -52,7 +50,6 @@
 #define WORKSPACE_GAP 1
 #define GUEST_GAP 6       // sets a visiting monitor's workspaces apart
 #define LABEL_MARGIN 8.5  // either side of a text label
-#define ICON_GAP 4        // between the battery percentage and its icon
 #define SLOTS 10          // workspaces per monitor, numbered in blocks of ten
 
 #define LOGO 0xe900  // the Omarchy font's logo
@@ -200,7 +197,7 @@ static void find_battery(void) {
     free(type);
     free(scope);
     if (system) {
-      snprintf(battery, sizeof battery, "/sys/class/power_supply/%s", entry->d_name);
+      snprintf(battery, sizeof battery, "/sys/class/power_supply/%s/capacity", entry->d_name);
       break;
     }
   }
@@ -210,31 +207,10 @@ static void find_battery(void) {
 static int battery_percent(void) {
   if (!battery[0])
     return -1;
-  char path[PATH_MAX];
-  snprintf(path, sizeof path, "%s/capacity", battery);
-  char *text = read_file(path);
+  char *text = read_file(battery);
   int percent = text && text[0] ? atoi(text) : -1;
   free(text);
   return percent;
-}
-
-// The Omarchy bar's battery glyphs: one for each tenth of charge, with a bolt
-// while charging, and a full one once charged. A battery held at its charge
-// limit says "Not charging", and shows as on battery.
-static uint32_t battery_glyph(int percent) {
-  static const uint32_t charging[] = {0xf089c, 0xf0086, 0xf0087, 0xf0088, 0xf089d, 0xf0089, 0xf089e, 0xf008a, 0xf008b, 0xf0085};
-  static const uint32_t discharging[] = {0xf007a, 0xf007b, 0xf007c, 0xf007d, 0xf007e, 0xf007f, 0xf0080, 0xf0081, 0xf0082, 0xf0079};
-  char path[PATH_MAX];
-  snprintf(path, sizeof path, "%s/status", battery);
-  char *status = read_file(path);
-  int level = percent / 10 < 9 ? percent / 10 : 9;
-  uint32_t glyph = discharging[level];
-  if (status && strncmp(status, "Full", 4) == 0)
-    glyph = 0xf0085;
-  else if (status && strncmp(status, "Charging", 8) == 0)
-    glyph = charging[level];
-  free(status);
-  return glyph;
 }
 
 // --- Hyprland ----------------------------------------------------------------
@@ -613,15 +589,8 @@ static void draw(struct output *o) {
   // The battery on the right, on machines that have one.
   int percent = battery_percent();
   if (percent >= 0) {
-    struct glyph icon;
-    int right = width - (int)lround(LABEL_MARGIN * s);
-    if (render(text_face, text_size, battery_glyph(percent), &icon)) {
-      right -= icon.advance;
-      draw_glyph(dst, ink, &icon, right, (height - icon.height) / 2 + icon.y);
-      right -= (int)lround(ICON_GAP * s);
-    }
     snprintf(text, sizeof text, "%d%%", percent);
-    draw_text(dst, ink, text_size, text, right - text_width(text_size, text), baseline);
+    draw_text(dst, ink, text_size, text, width - (int)lround(LABEL_MARGIN * s) - text_width(text_size, text), baseline);
   }
 
   pixman_image_unref(ink);
@@ -919,27 +888,15 @@ int main(void) {
   int clock = timerfd_create(CLOCK_REALTIME, TFD_CLOEXEC | TFD_NONBLOCK);
   arm_clock(clock);
 
-  // The kernel's device events, for the charger coming and going.
-  int uevents = -1;
-  if (battery[0]) {
-    uevents = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, NETLINK_KOBJECT_UEVENT);
-    struct sockaddr_nl kernel = {.nl_family = AF_NETLINK, .nl_groups = 1};
-    if (uevents >= 0 && bind(uevents, (struct sockaddr *)&kernel, sizeof kernel) < 0) {
-      close(uevents);
-      uevents = -1;
-    }
-  }
-
   int events = hypr_events();
   char line[4096];
   size_t line_length = 0;
 
-  struct pollfd fds[5] = {
+  struct pollfd fds[4] = {
       {.fd = wl_display_get_fd(display), .events = POLLIN},
       {.fd = events, .events = POLLIN},
       {.fd = clock, .events = POLLIN},
       {.fd = inotify, .events = POLLIN},
-      {.fd = uevents, .events = POLLIN},
   };
 
   for (;;) {
@@ -956,7 +913,7 @@ int main(void) {
       }
       fds[0].events |= POLLOUT;
     }
-    if (poll(fds, 5, -1) < 0) {
+    if (poll(fds, 4, -1) < 0) {
       wl_display_cancel_read(display);
       if (errno == EINTR)
         continue;
@@ -1027,14 +984,6 @@ int main(void) {
           p += sizeof *event + event->len;
         }
       }
-    }
-
-    if (fds[4].revents & POLLIN) {
-      char buffer[8192];
-      ssize_t n;
-      while ((n = recv(uevents, buffer, sizeof buffer, 0)) > 0)
-        if (memmem(buffer, n, "SUBSYSTEM=power_supply", 22))
-          redraw = true;
     }
 
     if (redraw)
