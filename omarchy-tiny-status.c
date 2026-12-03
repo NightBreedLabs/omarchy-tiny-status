@@ -558,6 +558,16 @@ static void draw(struct output *o) {
   struct monitor *m = monitor_named(o->connector);
   int ids[48], count, block = monitor_block(o->connector, m);
   int own = workspace_ids(o->connector, block, ids, &count);
+  // Workspaces show only once there are two to move between: shown or holding
+  // windows.
+  int active = 0;
+  for (int i = 0; i < count; i++) {
+    struct workspace *w = workspace_by_id(ids[i]);
+    if ((m && m->active == ids[i]) || (w && w->windows > 0))
+      active++;
+  }
+  if (active < 2)
+    count = 0;
   double lx = LOGO_SLOT;
   for (int i = 0; i < count; i++) {
     if (i > 0)
