@@ -1,6 +1,6 @@
 # omarchy-tiny-status
 
-A status bar that costs next to nothing, for Omarchy's Tiny (`omarchy system reboot tiny`), where Hyprland runs without the shell. It is the Omarchy bar cut down to what Tiny needs: the logo and the workspaces on the left, the date and time in the middle (`2026-12-03 18:26`), and the battery percentage on the right on machines that have one, in the current theme's colors.
+A status bar that costs next to nothing, for Omarchy's Tiny (`omarchy system reboot tiny`), where Hyprland runs without the shell. It is the Omarchy bar cut down to what Tiny needs: the logo and the workspaces on the left, the time in the middle (`18:26`), and the battery percentage on the right on machines that have one, in the current theme's colors.
 
 It is a plain Wayland client with no toolkit: a layer-shell surface on every monitor, text drawn with FreeType into shared memory. It takes about 70 KB on disk and about 1 MB of memory of its own, and wakes only when something it shows changes: Hyprland's event socket for the workspaces, the turn of each minute for the time and the battery, and inotify for a theme switch or a workspace's layout.
 

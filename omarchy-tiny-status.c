@@ -1,5 +1,5 @@
 // A tiny status bar for Omarchy's Tiny: the logo and the workspaces on the
-// left, the date and time in the middle, and the battery on the right, drawn like the
+// left, the time in the middle, and the battery on the right, drawn like the
 // Omarchy bar in the current theme's colors.
 //
 // Usage: omarchy-tiny-status
@@ -580,10 +580,10 @@ static void draw(struct output *o) {
     lx += WORKSPACE_WIDTH;
   }
 
-  // The date and time in the middle, in the international format.
+  // The time in the middle, on the 24-hour clock.
   char text[32];
   time_t now = time(NULL);
-  strftime(text, sizeof text, "%Y-%m-%d %H:%M", localtime(&now));
+  strftime(text, sizeof text, "%H:%M", localtime(&now));
   draw_text(dst, ink, text_size, text, (width - text_width(text_size, text)) / 2, baseline);
 
   // The battery on the right, on machines that have one.
